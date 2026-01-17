@@ -18,9 +18,9 @@ impl Encoder {
 
     #[doc(hidden)]
     pub unsafe fn from_raw(raw: *mut x264_t) -> Self {
-        let mut params = mem::MaybeUninit::uninit().assume_init();
-        x264_encoder_parameters(raw, &mut params);
-        Self { raw, params }
+        let mut params = mem::MaybeUninit::uninit();
+        x264_encoder_parameters(raw, params.as_mut_ptr());
+        Self { raw, params: params.assume_init() }
     }
 
     /// Feeds a frame to the encoder.
@@ -45,22 +45,23 @@ impl Encoder {
     pub unsafe fn encode_unchecked(&mut self, pts: i64, image: Image) -> Result<(Data, Picture)> {
         let image = image.raw();
 
-        let mut picture = mem::MaybeUninit::uninit().assume_init();
-        x264_picture_init(&mut picture);
+        let mut picture = mem::MaybeUninit::uninit();
+        x264_picture_init(picture.as_mut_ptr());
+        let mut picture = picture.assume_init();
         picture.i_pts = pts;
         picture.img = image;
 
         let mut len = 0;
-        let mut stuff = mem::MaybeUninit::uninit().assume_init();
-        let mut raw = mem::MaybeUninit::uninit().assume_init();
+        let mut stuff = mem::MaybeUninit::uninit();
+        let mut raw = mem::MaybeUninit::uninit();
 
-        let err = x264_encoder_encode(self.raw, &mut stuff, &mut len, &mut picture, &mut raw);
+        let err = x264_encoder_encode(self.raw, stuff.as_mut_ptr(), &mut len, &mut picture, raw.as_mut_ptr());
 
         if err < 0 {
             Err(Error)
         } else {
-            let data = Data::from_raw_parts(stuff, len as usize);
-            let picture = Picture::from_raw(raw);
+            let data = Data::from_raw_parts(stuff.assume_init(), len as usize);
+            let picture = Picture::from_raw(raw.assume_init());
             Ok((data, picture))
         }
     }
@@ -68,14 +69,14 @@ impl Encoder {
     /// Gets the video headers, which should be sent first.
     pub fn headers(&mut self) -> Result<Data> {
         let mut len = 0;
-        let mut stuff = unsafe { mem::MaybeUninit::uninit().assume_init() };
+        let mut stuff = mem::MaybeUninit::uninit();
 
-        let err = unsafe { x264_encoder_headers(self.raw, &mut stuff, &mut len) };
+        let err = unsafe { x264_encoder_headers(self.raw, stuff.as_mut_ptr(), &mut len) };
 
         if err < 0 {
             Err(Error)
         } else {
-            Ok(unsafe { Data::from_raw_parts(stuff, len as usize) })
+            Ok(unsafe { Data::from_raw_parts(stuff.assume_init(), len as usize) })
         }
     }
 
@@ -134,19 +135,19 @@ impl Flush {
         }
 
         let mut len = 0;
-        let mut stuff = unsafe { mem::MaybeUninit::uninit().assume_init() };
-        let mut raw = unsafe { mem::MaybeUninit::uninit().assume_init() };
+        let mut stuff = unsafe { mem::MaybeUninit::uninit() };
+        let mut raw = unsafe { mem::MaybeUninit::uninit() };
 
         let err =
-            unsafe { x264_encoder_encode(enc, &mut stuff, &mut len, ptr::null_mut(), &mut raw) };
+            unsafe { x264_encoder_encode(enc, stuff.as_mut_ptr(), &mut len, ptr::null_mut(), raw.as_mut_ptr()) };
 
         Some(if err < 0 {
             Err(Error)
         } else {
             Ok(unsafe {
                 (
-                    Data::from_raw_parts(stuff, len as usize),
-                    Picture::from_raw(raw),
+                    Data::from_raw_parts(stuff.assume_init(), len as usize),
+                    Picture::from_raw(raw.assume_init()),
                 )
             })
         })
